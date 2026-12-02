@@ -31,6 +31,9 @@ public class SnowstormClient {
 	public static final long DEFAULT_PAGESIZE = 500;
 
 	private static final String DEFAULT_MODULE_ID_METADATA_KEY = "defaultModuleId";
+	private static final String LIMIT = "limit";
+	private static final String INFERRED = "inferred";
+	private static final String FAILED_TO_RECOVER_CONCEPTS = "Failed to recover concepts: ";
 	private static final String OPTIONAL_LANGUAGE_REFSET_METADATA_KEY = "optionalLanguageRefsets";
 	private static final ParameterizedTypeReference<List<ConceptPojo>> CONCEPT_LIST_TYPE_REF = new ParameterizedTypeReference<>() {};
 	private static final ParameterizedTypeReference<List<ConceptValidationResult>> CONCEPT_VALIDATION_RESULT_TYPE_REF = new ParameterizedTypeReference<>() {};
@@ -216,7 +219,7 @@ public class SnowstormClient {
 		return Arrays.asList(webClient.get()
 				.uri(uriBuilder -> uriBuilder
 						.path("/browser/{branch}/concepts/{sctId}/parents")
-						.queryParam("form", "inferred")
+						.queryParam("form", INFERRED)
 						.build(branchPath, conceptId))
 				.retrieve()
 				.bodyToMono(Concept[].class)
@@ -227,7 +230,7 @@ public class SnowstormClient {
 		return Arrays.asList(webClient.get()
 				.uri(uriBuilder -> uriBuilder
 						.path("/browser/{branch}/concepts/{sctId}/children")
-						.queryParam("form", "inferred")
+						.queryParam("form", INFERRED)
 						.build(branchPath, conceptId))
 				.retrieve()
 				.bodyToMono(Concept[].class)
@@ -238,7 +241,7 @@ public class SnowstormClient {
 		return Arrays.asList(webClient.get()
 				.uri(uriBuilder -> uriBuilder
 						.path("/browser/{branch}/concepts/{sctId}/ancestors")
-						.queryParam("inferred", "inferred")
+						.queryParam(INFERRED, INFERRED)
 						.build(branchPath, conceptId))
 				.retrieve()
 				.bodyToMono(Concept[].class)
@@ -345,7 +348,7 @@ public class SnowstormClient {
 						.path("{branch}/members")
 						.queryParams(queryParams)
 						.queryParam("offset", currentOffset)
-						.queryParam("limit", DEFAULT_PAGESIZE)
+						.queryParam(LIMIT, DEFAULT_PAGESIZE)
 						.build(branchPath))
 				.retrieve()
 				.bodyToMono(RefsetMemberPage.class);
@@ -357,7 +360,7 @@ public class SnowstormClient {
 				.uri(uriBuilder -> uriBuilder
 						.path("{branch}/members/search")
 						.queryParam("offset", currentOffset)
-						.queryParam("limit", DEFAULT_PAGESIZE)
+						.queryParam(LIMIT, DEFAULT_PAGESIZE)
 						.build(branchPath))
 				.bodyValue(memberSearchRequest)
 				.retrieve()
@@ -498,11 +501,11 @@ public class SnowstormClient {
 						.queryParam((ecl == null ? "void": "ecl"), ecl)
 						.queryParam("term", termFilter)
 						.queryParam("searchAfter", searchAfter)
-						.queryParam("limit", DEFAULT_PAGESIZE)
+						.queryParam(LIMIT, DEFAULT_PAGESIZE)
 						.build(branchPath))
 				.retrieve()
 				.onStatus(HttpStatusCode::isError, response -> response.bodyToMono(String.class)
-						.flatMap(error -> Mono.error(new TermServerScriptException("Failed to recover concepts: " + error)))
+						.flatMap(error -> Mono.error(new TermServerScriptException(FAILED_TO_RECOVER_CONCEPTS + error)))
 				)
 				.bodyToMono(ConceptPage.class);
 	}
@@ -654,15 +657,20 @@ public class SnowstormClient {
 	}
 
 	public List<Concept> getConcepts(String branchPath, List<String> sctIds) {
+		if (sctIds == null || sctIds.isEmpty()) {
+			// Snowstorm rejects limit=0
+			return new ArrayList<>();
+		}
+		List<String> distinctIds = sctIds.stream().distinct().toList();
 		return webClient.get()
 				.uri(uriBuilder -> uriBuilder
 					.path("/{branch}/concepts")
-					.queryParam("conceptIds", sctIds)
-					.queryParam("limit", sctIds.size())
+					.queryParam("conceptIds", distinctIds)
+					.queryParam(LIMIT, distinctIds.size())
 					.build(branchPath))
 				.retrieve()
 				.onStatus(HttpStatusCode::isError, response -> response.bodyToMono(String.class)
-						.flatMap(error -> Mono.error(new TermServerScriptException("Failed to recover concepts: " + error))))
+						.flatMap(error -> Mono.error(new TermServerScriptException(FAILED_TO_RECOVER_CONCEPTS + error))))
 				.bodyToMono(ConceptPage.class)
 				.block(Duration.of(DEFAULT_TIMEOUT, ChronoUnit.SECONDS))
 				.getItems();
@@ -698,7 +706,7 @@ public class SnowstormClient {
 				.bodyValue(request)
 				.retrieve()
 				.onStatus(HttpStatusCode::isError, response -> response.bodyToMono(String.class)
-						.flatMap(error -> Mono.error(new TermServerScriptException("Failed to recover concepts: " + error))))
+						.flatMap(error -> Mono.error(new TermServerScriptException(FAILED_TO_RECOVER_CONCEPTS + error))))
 				.bodyToMono(ConceptPage.class);
 	}
 
